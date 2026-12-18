@@ -1,0 +1,27 @@
+# Fichiers temporaires Microsoft Office (PowerPoint, Word, Excel)
+~$*.pptx
+~$*.ppt
+~$*.docx
+~$*.xlsx
+*.tmp
+
+# Fichiers système (macOS / Windows / Linux)
+.DS_Store
+.AppleDouble
+.LSOverride
+Thumbs.db
+ehthumbs.db
+desktop.ini
+*~
+
+# Jupyter notebooks
+
+.ipynb_checkpoints
+*/.ipynb_checkpoints/*
+
+# Éditeurs de code & IDE (Cursor, VS Code, Obsidian, JetBrains)
+.vscode/
+.idea/
+.obsidian/
+.cursor/
+!.cursor/rules/
