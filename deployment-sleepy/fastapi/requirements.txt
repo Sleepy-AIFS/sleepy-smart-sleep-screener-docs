@@ -1,0 +1,14 @@
+mlflow==3.19.0
+scikit-learn==1.6.1
+pandas>=2.0
+numpy>=1.26
+psycopg[binary]
+psycopg2-binary
+fastapi
+uvicorn
+python-dotenv
+requests
+pyarrow
+sqlalchemy
+pydantic
+
