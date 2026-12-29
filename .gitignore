@@ -224,6 +224,7 @@ __marimo__/
 
 # Secrets : ne jamais pousser
 *.pem
+*.pub
 *accessKeys*.csv
 
 # MLflow local
