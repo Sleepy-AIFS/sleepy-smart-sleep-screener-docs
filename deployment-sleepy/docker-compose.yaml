@@ -1,0 +1,80 @@
+
+services:
+
+  # ==================================
+  # 1. STREAMLIT - FRONTEND
+  # ==================================
+  streamlit:
+    build:
+      context: ./streamlit-app
+      dockerfile: Dockerfile
+    container_name: sleepy-streamlit
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      API_URL: http://backend:7860
+    ports:
+      - "8501:8501"
+    depends_on:
+      - fastapi
+    networks:
+      - sleepy-network
+
+  # ==================================
+  # 2. FASTAPI - BACKEND
+  # ==================================
+  fastapi:
+    build:
+      context: ./fastapi
+      dockerfile: Dockerfile
+    container_name: sleepy-fastapi
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      MLFLOW_TRACKING_URI: http://mlflow:4000
+    ports:
+      - "7860:7860"
+    depends_on:
+      - mlflow
+    networks:
+      - sleepy-network
+
+  # ==================================
+  # 3. MLFLOW - TRACKING SERVER
+  # ==================================
+  mlflow:
+    build:
+      context: ./mlflow
+      dockerfile: Dockerfile
+    container_name: sleepy-mlflow
+    restart: unless-stopped
+    env_file:
+      - .env
+    command:
+      - mlflow
+      - server
+      - --host
+      - "0.0.0.0"
+      - --port
+      - "4000"
+      - --backend-store-uri
+      - ${MLFLOW_BACKEND_STORE_URI}
+      - --default-artifact-root
+      - ${MLFLOW_ARTIFACT_ROOT}
+      - --allowed-hosts
+      - "16.170.154.161:4000,16.170.154.161,localhost:*,127.0.0.1:*,host.docker.internal:*,mlflow:*,sleepy-mlflow:*"
+      - --cors-allowed-origins
+      - "http://16.170.154.161:4000"
+    ports:
+      - "4000:4000"
+    networks:
+      - sleepy-network
+
+# ==================================
+# NETWORK
+# ==================================
+networks:
+  sleepy-network:
+    driver: bridge

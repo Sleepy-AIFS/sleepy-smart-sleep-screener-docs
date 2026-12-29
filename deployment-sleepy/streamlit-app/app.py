@@ -1,48 +1,26 @@
 import streamlit as st
-import pandas as pd
-import os
-import psycopg2
 
-# Configuration de la page
-st.set_page_config(page_title="Sleepy Dashboard", layout="wide")
+from patient import show_patient_page
+from doctor import show_doctor_page
 
-# Configuration RDS
-RDS_HOST = "sleepy-db.cpgee68s4yng.eu-north-1.rds.amazonaws.com"
-RDS_PORT = 5432
-RDS_DBNAME = "sleepy"
-RDS_USER = "postgres"
-RDS_PASSWORD = os.environ.get("RDS_PASSWORD")
+st.set_page_config(
+    page_title="SLEEPY",
+    page_icon="🛌",
+    layout="wide"
+)
 
-query = """
-SELECT *
-FROM sleepy_gold.sleep_health;
-"""
+st.title("🛌 SLEEPY")
 
-# Chargement des données
-@st.cache_data
-def load_data():
-    if not RDS_PASSWORD:
-        raise ValueError("RDS_PASSWORD environment variable is missing.")
+role = st.sidebar.selectbox(
+    "Choisir votre espace",
+    ["Accueil", "Patient", "Médecin"]
+)
 
-    with psycopg2.connect(
-        host=RDS_HOST,
-        port=RDS_PORT,
-        dbname=RDS_DBNAME,
-        user=RDS_USER,
-        password=RDS_PASSWORD,
-        connect_timeout=10
-    ) as conn:
-        df = pd.read_sql_query(query, conn)
+if role == "Patient":
+    show_patient_page()
 
-    return df
+elif role == "Médecin":
+    show_doctor_page()
 
-# Affichage
-try:
-    df = load_data()
-    st.success("Connected to RDS PostgreSQL.")
-
-    st.title("Sleepy Dashboard")
-    st.dataframe(df)
-
-except Exception as e:
-    st.error(f"Database connection error: {e}")
+else:
+    st.write("Bienvenue sur SLEEPY. Choisir espace medecin ou client")

@@ -448,10 +448,43 @@ def prepare_data(df):
     print(columns_to_drop)
 
     # Remove rows with missing target
+    df = df.dropna(subset=[target])
 
-    df = df.dropna(
-        subset=[target]
+
+    # REMOVE INVALID TARGET RESPONSES
+
+
+    # NHANES special response codes:
+    # 7 = Refused
+    # 9 = Don't know
+
+    print("\nTarget distribution before filtering:")
+    print(df[target].value_counts().sort_index())
+
+    before_filtering = len(df)
+
+    df = df[
+        ~df[target].isin([7, 9])
+    ].copy()
+
+    removed_rows = before_filtering - len(df)
+
+    print(
+        f"\nRemoved {removed_rows} rows "
+        "with target values 7 or 9."
     )
+
+    print("\nTarget distribution after filtering:")
+    print(df[target].value_counts().sort_index())
+
+    # Validate target classes
+    valid_classes = sorted(df[target].unique().tolist())
+
+    if valid_classes != [1.0, 2.0]:
+        raise ValueError(
+            f"Unexpected target classes: {valid_classes}. "
+            "Expected [1.0, 2.0]."
+        )
 
     # Exclude technical columns
 
@@ -853,81 +886,61 @@ def analyze_features(model, X_test, y_test):
 
 def evaluate_model(model, X_test, y_test):
 
-    print("\nEvaluating model...")
+    print("\\nEvaluating model...")
 
-    predictions = model.predict(X_test)
-
-    probabilities = model.predict_proba(X_test)
-
-    classes = model.classes_
-
+    predictions = np.asarray(model.predict(X_test)).reshape(-1)
+    probabilities = np.asarray(model.predict_proba(X_test), dtype=np.float64)
+    classes = np.asarray(model.classes_).reshape(-1)
     n_classes = len(classes)
 
-    # Basic metrics
+    # Normalize target arrays and validate model outputs.
+    y_true = np.asarray(y_test).reshape(-1)
 
+    if y_true.size == 0:
+        raise ValueError("y_test is empty.")
+
+    if len(predictions) != len(y_true):
+        raise ValueError("Predictions and y_test have different lengths.")
+
+    if probabilities.ndim != 2:
+        raise ValueError(
+            f"predict_proba must return a 2D array; got shape {probabilities.shape}."
+        )
+
+    if probabilities.shape != (len(y_true), n_classes):
+        raise ValueError(
+            "Unexpected predict_proba shape: "
+            f"{probabilities.shape}; expected {(len(y_true), n_classes)}."
+        )
+
+    if not np.isfinite(probabilities).all():
+        raise ValueError("Prediction probabilities contain NaN or infinite values.")
+
+    # Basic classification metrics.
     metrics = {
-
-        "accuracy": accuracy_score(
-            y_test,
-            predictions,
-        ),
-
+        "accuracy": accuracy_score(y_true, predictions),
         "precision_weighted": precision_score(
-            y_test,
-            predictions,
-            average="weighted",
-            zero_division=0,
+            y_true, predictions, average="weighted", zero_division=0
         ),
-
         "precision_macro": precision_score(
-            y_test,
-            predictions,
-            average="macro",
-            zero_division=0,
+            y_true, predictions, average="macro", zero_division=0
         ),
-
         "recall_weighted": recall_score(
-            y_test,
-            predictions,
-            average="weighted",
-            zero_division=0,
+            y_true, predictions, average="weighted", zero_division=0
         ),
-
         "recall_macro": recall_score(
-            y_test,
-            predictions,
-            average="macro",
-            zero_division=0,
+            y_true, predictions, average="macro", zero_division=0
         ),
-
         "f1_weighted": f1_score(
-            y_test,
-            predictions,
-            average="weighted",
-            zero_division=0,
+            y_true, predictions, average="weighted", zero_division=0
         ),
-
         "f1_macro": f1_score(
-            y_test,
-            predictions,
-            average="macro",
-            zero_division=0,
+            y_true, predictions, average="macro", zero_division=0
         ),
-
-        "balanced_accuracy": balanced_accuracy_score(
-            y_test,
-            predictions,
-        ),
-
+        "balanced_accuracy": balanced_accuracy_score(y_true, predictions),
     }
 
-    # Confusion matrix
-
-    cm = confusion_matrix(
-        y_test,
-        predictions,
-        labels=classes,
-    )
+    cm = confusion_matrix(y_true, predictions, labels=classes)
 
     # ========================================================
     # BINARY CLASSIFICATION
@@ -938,141 +951,64 @@ def evaluate_model(model, X_test, y_test):
         tn, fp, fn, tp = cm.ravel()
 
         metrics["specificity"] = (
-
-            tn / (tn + fp)
-
-            if (tn + fp) > 0
-
-            else 0.0
-
+            tn / (tn + fp) if (tn + fp) > 0 else 0.0
         )
-
         metrics["sensitivity"] = (
-
-            tp / (tp + fn)
-
-            if (tp + fn) > 0
-
-            else 0.0
-
+            tp / (tp + fn) if (tp + fn) > 0 else 0.0
         )
 
-        # ROC AUC
+        # Encode the positive class explicitly as 1.
+        positive_class = classes[1]
+        y_binary = (y_true == positive_class).astype(np.int32)
+        positive_probabilities = probabilities[:, 1]
+
+        if np.unique(y_binary).size != 2:
+            raise ValueError(
+                "Binary evaluation requires both classes in y_test."
+            )
 
         metrics["roc_auc"] = roc_auc_score(
-
-            y_test,
-
-            probabilities[:, 1],
-
+            y_binary, positive_probabilities
         )
-
-        # PR AUC
-
-        y_test_binary = (
-            np.asarray(y_test) == classes[1]
-        ).astype(int)
-
         metrics["pr_auc"] = average_precision_score(
-
-            y_test_binary,
-
-            probabilities[:, 1],
-
+            y_binary, positive_probabilities
         )
-
-        # ROC curve
 
         fpr, tpr, _ = roc_curve(
-
-            y_test,
-
-            probabilities[:, 1],
-
-            pos_label=classes[1],
-
+            y_binary, positive_probabilities
         )
 
-        fig, ax = plt.subplots(
-            figsize=(7, 6)
-        )
-
+        fig, ax = plt.subplots(figsize=(7, 6))
         ax.plot(
-
             fpr,
-
             tpr,
-
             label=f"ROC-AUC = {metrics['roc_auc']:.4f}",
-
         )
-
-        ax.plot(
-            [0, 1],
-            [0, 1],
-            linestyle="--",
-        )
-
+        ax.plot([0, 1], [0, 1], linestyle="--")
         ax.set_xlabel("False Positive Rate")
-
         ax.set_ylabel("True Positive Rate")
-
         ax.set_title("ROC Curve")
-
         ax.legend()
-
         plt.tight_layout()
-
-        plt.savefig(
-            ARTIFACT_DIR / "roc_curve.png",
-            dpi=150,
-        )
-
+        plt.savefig(ARTIFACT_DIR / "roc_curve.png", dpi=150)
         plt.close(fig)
 
-        # Precision Recall curve
-
-        precision_values, recall_values, _ = (
-            precision_recall_curve(
-
-                y_test,
-
-                probabilities[:, 1],
-
-                pos_label=classes[1],
-
-            )
+        precision_values, recall_values, _ = precision_recall_curve(
+            y_binary, positive_probabilities
         )
 
-        fig, ax = plt.subplots(
-            figsize=(7, 6)
-        )
-
+        fig, ax = plt.subplots(figsize=(7, 6))
         ax.plot(
-
             recall_values,
-
             precision_values,
-
             label=f"PR-AUC = {metrics['pr_auc']:.4f}",
-
         )
-
         ax.set_xlabel("Recall")
-
         ax.set_ylabel("Precision")
-
         ax.set_title("Precision-Recall Curve")
-
         ax.legend()
-
         plt.tight_layout()
-
-        plt.savefig(
-            ARTIFACT_DIR / "pr_curve.png",
-            dpi=150,
-        )
-
+        plt.savefig(ARTIFACT_DIR / "pr_curve.png", dpi=150)
         plt.close(fig)
 
     # ========================================================
@@ -1081,108 +1017,66 @@ def evaluate_model(model, X_test, y_test):
 
     else:
 
-        # Encode labels using model class order
-
-        y_test_encoded = pd.Categorical(
-
-            y_test,
-
-            categories=classes,
-
+        # Convert labels to integer indices in exactly model.classes_ order.
+        y_encoded = pd.Categorical(
+            y_true,
+            categories=list(classes),
         ).codes
 
-        if np.any(y_test_encoded < 0):
-
+        if np.any(y_encoded < 0):
+            unknown_labels = np.unique(y_true[y_encoded < 0]).tolist()
             raise ValueError(
-                "Unknown class found in y_test."
+                f"Unknown class(es) found in y_test: {unknown_labels}"
             )
 
-        # One-hot encoding
+        # Build a valid one-hot target matrix.
+        y_one_hot = np.eye(n_classes, dtype=np.int32)[y_encoded]
 
-        y_test_bin = np.eye(
-            n_classes
-        )[y_test_encoded]
-
-        # ROC AUC
+        # Each class must be represented in y_test for macro metrics.
+        class_counts = y_one_hot.sum(axis=0)
+        if np.any(class_counts == 0):
+            missing_classes = classes[class_counts == 0].tolist()
+            raise ValueError(
+                "Cannot calculate macro ROC-AUC / PR-AUC because "
+                f"these classes are absent from y_test: {missing_classes}"
+            )
 
         metrics["roc_auc"] = roc_auc_score(
-
-            y_test_bin,
-
+            y_one_hot,
             probabilities,
-
             average="macro",
-
         )
-
-        # PR AUC
-
         metrics["pr_auc"] = average_precision_score(
-
-            y_test_bin,
-
+            y_one_hot,
             probabilities,
-
             average="macro",
-
         )
 
-        # Per-class PR curves
-
-        fig, ax = plt.subplots(
-            figsize=(8, 6)
-        )
+        fig, ax = plt.subplots(figsize=(8, 6))
 
         for i, class_label in enumerate(classes):
-
-            precision_values, recall_values, _ = (
-                precision_recall_curve(
-
-                    y_test_bin[:, i],
-
-                    probabilities[:, i],
-
-                )
+            precision_values, recall_values, _ = precision_recall_curve(
+                y_one_hot[:, i],
+                probabilities[:, i],
             )
 
             class_ap = average_precision_score(
-
-                y_test_bin[:, i],
-
+                y_one_hot[:, i],
                 probabilities[:, i],
-
             )
 
             ax.plot(
-
                 recall_values,
-
                 precision_values,
-
-                label=(
-                    f"Class {class_label} "
-                    f"(AP={class_ap:.4f})"
-                ),
-
+                label=f"Class {class_label} (AP={class_ap:.4f})",
             )
 
         ax.set_xlabel("Recall")
-
         ax.set_ylabel("Precision")
-
-        ax.set_title(
-            "Multiclass Precision-Recall Curve"
-        )
-
+        ax.set_title("Multiclass Precision-Recall Curve")
         ax.legend()
-
         plt.tight_layout()
-
-        plt.savefig(
-            ARTIFACT_DIR / "pr_curve.png",
-            dpi=150,
-        )
-
+        plt.savefig(ARTIFACT_DIR / "pr_curve.png", dpi=150)
         plt.close(fig)
 
     # ========================================================
@@ -1190,58 +1084,30 @@ def evaluate_model(model, X_test, y_test):
     # ========================================================
 
     cm_df = pd.DataFrame(
-
         cm,
-
-        index=[
-            f"Actual_{c}" for c in classes
-        ],
-
-        columns=[
-            f"Predicted_{c}" for c in classes
-        ],
-
+        index=[f"Actual_{c}" for c in classes],
+        columns=[f"Predicted_{c}" for c in classes],
     )
-
-    cm_df.to_csv(
-        ARTIFACT_DIR / "confusion_matrix.csv"
-    )
+    cm_df.to_csv(ARTIFACT_DIR / "confusion_matrix.csv")
 
     # ========================================================
     # CONFUSION MATRIX PNG
     # ========================================================
 
-    fig, ax = plt.subplots(
-        figsize=(8, 6)
-    )
+    fig, ax = plt.subplots(figsize=(8, 6))
 
     ConfusionMatrixDisplay(
-
         confusion_matrix=cm,
-
         display_labels=classes,
-
     ).plot(
-
         ax=ax,
-
         cmap="Blues",
-
         values_format="d",
-
     )
 
-    plt.title(
-        "Sleepy - Confusion Matrix"
-    )
-
+    plt.title("Sleepy - Confusion Matrix")
     plt.tight_layout()
-
-    plt.savefig(
-        ARTIFACT_DIR / "confusion_matrix.png",
-        dpi=150,
-    )
-
+    plt.savefig(ARTIFACT_DIR / "confusion_matrix.png", dpi=150)
     plt.close(fig)
 
     # ========================================================
@@ -1249,69 +1115,36 @@ def evaluate_model(model, X_test, y_test):
     # ========================================================
 
     report = classification_report(
-
-        y_test,
-
+        y_true,
         predictions,
-
         output_dict=True,
-
         zero_division=0,
-
     )
 
-    with open(
-
-        ARTIFACT_DIR / "classification_report.json",
-
-        "w",
-
-    ) as f:
-
-        json.dump(
-            report,
-            f,
-            indent=4,
-        )
+    with open(ARTIFACT_DIR / "classification_report.json", "w") as f:
+        json.dump(report, f, indent=4)
 
     report_text = classification_report(
-
-        y_test,
-
+        y_true,
         predictions,
-
         zero_division=0,
-
     )
 
-    with open(
-
-        ARTIFACT_DIR / "classification_report.txt",
-
-        "w",
-
-    ) as f:
-
+    with open(ARTIFACT_DIR / "classification_report.txt", "w") as f:
         f.write(report_text)
 
     # ========================================================
     # DISPLAY METRICS
     # ========================================================
 
-    print("\n========== EVALUATION METRICS ==========")
-
+    print("\\n========== EVALUATION METRICS ==========")
     for name, value in metrics.items():
+        print(f"{name}: {value:.4f}")
 
-        print(
-            f"{name}: {value:.4f}"
-        )
-
-    print("\n========== CLASSIFICATION REPORT ==========")
-
+    print("\\n========== CLASSIFICATION REPORT ==========")
     print(report_text)
 
-    print("\n========== CONFUSION MATRIX ==========")
-
+    print("\\n========== CONFUSION MATRIX ==========")
     print(cm)
 
     return metrics

@@ -20,10 +20,9 @@ ENV AWS_SECRET_ACCESS_KEY=$AWS_SECRET_ACCESS_KEY
 ENV ARTIFACT_ROOT=$ARTIFACT_ROOT
 ENV BACKEND_STORE_URI=$BACKEND_STORE_URI
 
-
 CMD mlflow server -p $PORT \
     --host 0.0.0.0 \
     --backend-store-uri $BACKEND_STORE_URI \
     --default-artifact-root $ARTIFACT_ROOT \
-    --allowed-hosts "13.53.127.115:4000,localhost:*,127.0.0.1:*,host.docker.internal:*" \
-    --cors-allowed-origins "http://13.53.127.115:4000"
+    --allowed-hosts "16.170.154.161:4000,localhost:*,127.0.0.1:*,host.docker.internal:*" \
+    --cors-allowed-origins "http://16.170.154.161:4000"
